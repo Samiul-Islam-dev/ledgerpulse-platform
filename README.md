@@ -2,6 +2,9 @@
 
 ### Webhook Delivery, Idempotency & Reconciliation Platform
 
+**Live Demo:** https://ledgerpulse-platform.vercel.app  
+**Backend API:** https://ledgerpulse-platform.onrender.com
+
 LedgerPulse is a full-stack webhook infrastructure platform designed to demonstrate reliable event processing, idempotent ingestion, signed webhook delivery, automated retries, dead-letter handling, and event reconciliation.
 
 It includes an operational dashboard for monitoring events, tracking delivery attempts, managing endpoints, and reviewing audit activity.
