@@ -1,117 +1,251 @@
 # LedgerPulse
 
-**Webhook Delivery, Idempotency & Reconciliation Platform** — a full-stack engineering capstone demonstrating reliable event ingestion, signed webhook delivery, retry scheduling, dead-letter handling, reconciliation, and an auditable operational console.
+### Webhook Delivery, Idempotency & Reconciliation Platform
 
-> **Demo/public-access warning:** This dashboard intentionally has no login, registration, or authentication wall. Anyone who can reach the deployment can inspect and mutate demo data, create events, and replay deliveries. Deploy only with synthetic data, restrict network access, and add authentication/authorization before using real customer or financial data.
+LedgerPulse is a full-stack webhook infrastructure platform designed to demonstrate reliable event processing, idempotent ingestion, signed webhook delivery, automated retries, dead-letter handling, and event reconciliation.
+
+It includes an operational dashboard for monitoring events, tracking delivery attempts, managing endpoints, and reviewing audit activity.
+
+---
+
+## Overview
+
+Webhook delivery is not always reliable. Requests can fail, arrive more than once, or remain unresolved.
+
+LedgerPulse addresses these challenges through a persistent delivery queue, idempotency protection, retry scheduling, and reconciliation workflows — with a dashboard that makes the system's activity easy to inspect.
+
+## Core Features
+
+- **Idempotent Event Ingestion** — Prevents duplicate event creation using unique idempotency keys.
+- **Signed Webhook Delivery** — Uses HMAC-SHA256 signatures to verify outgoing webhook requests.
+- **Reliable Delivery Queue** — Uses atomic database leases to coordinate delivery workers.
+- **Automatic Retries** — Applies exponential backoff with jitter for failed deliveries.
+- **Dead-Letter Queue** — Keeps exhausted deliveries available for inspection and replay.
+- **Event Replay** — Replays failed deliveries without losing previous delivery history.
+- **Reconciliation** — Detects delivery state inconsistencies and records drift observations.
+- **Audit Trail** — Maintains an append-only record of operational state changes.
+- **Live Dashboard** — Provides real-time updates through Socket.IO.
+
+## Tech Stack
+
+| Area | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite |
+| Backend | Node.js, Express.js |
+| Database | MongoDB, Mongoose |
+| Real-time | Socket.IO |
+| Security | HMAC-SHA256, Idempotency Keys |
+| Architecture | Queue Workers, Retry Scheduling, Reconciliation |
 
 ## Architecture
 
-- `client/`: React + TypeScript + Vite, responsive operations dashboard, Socket.IO live updates.
-- `server/`: Express API, Mongoose persistence, Socket.IO, worker queue, HMAC signing, reconciliation.
-- MongoDB is the durable source of truth. Delivery workers claim queued records with atomic `findOneAndUpdate` leases. Every state transition is recorded in an insert-only audit collection.
+```text
+┌──────────────────┐
+│   React Dashboard│
+│  React + Vite    │
+└────────┬─────────┘
+         │ REST API / Socket.IO
+         ▼
+┌──────────────────┐
+│   Express API    │
+│ Event Ingestion  │
+│ Idempotency      │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│     MongoDB      │
+│ Events & Queue   │
+│ Attempts & Audit │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ Delivery Workers │
+│ Retry & Replay   │
+│ Reconciliation   │
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ Webhook Endpoints│
+└──────────────────┘
+```
 
-## Requirements
+## Getting Started
 
-- Node.js 20.11+
-- MongoDB 6+ (local or Atlas)
-- A reachable test webhook URL for real delivery testing (seeded endpoints use `https://webhook.site/...` placeholders and are disabled until configured).
+### Requirements
 
-## Quick start
+- Node.js 20.11 or later
+- MongoDB 6 or later
+- npm
+
+### Installation
+
+Clone the repository:
 
 ```bash
-cp .env.example .env
+git clone https://github.com/Samiul-Islam-dev/ledgerpulse-platform.git
+cd ledgerpulse-platform
+```
+
+Install dependencies:
+
+```bash
 npm install
+```
+
+Create your environment file:
+
+**Windows PowerShell**
+```powershell
+Copy-Item .env.example .env
+```
+
+**macOS / Linux**
+```bash
+cp .env.example .env
+```
+
+Configure the required environment variables in `.env`, including your MongoDB connection string.
+
+### Run the Application
+
+Seed the demo data:
+
+```bash
 npm run seed
+```
+
+Start the development environment:
+
+```bash
 npm run dev
 ```
 
-Open `http://localhost:5173`. API runs at `http://localhost:5000`; `GET /health` reports service and database state.
+Open the dashboard:
 
-On Windows PowerShell, use `Copy-Item .env.example .env` instead of `cp`.
+`http://localhost:5173`
 
-## Production build
+The API runs at:
+
+`http://localhost:5000`
+
+## Production Build
+
+Build the frontend and prepare the application:
 
 ```bash
-npm install
 npm run build
+```
+
+Start the production server:
+
+```bash
 npm start
 ```
 
-Set `NODE_ENV=production`, `MONGODB_URI`, `WEBHOOK_SIGNING_SECRET`, and `CLIENT_ORIGIN`. The server serves the built SPA from `client/dist` when that directory exists. Put the service behind HTTPS and a reverse proxy with request limits and network policy.
+The Express server serves the compiled frontend from `client/dist` when the production build is available.
 
-## API
+## API Reference
 
-### `POST /api/events`
+### Event Ingestion
 
-Headers:
-- `Content-Type: application/json`
-- `Idempotency-Key: <1..128 printable characters>`
+`POST /api/events`
 
-Example:
+Accepts an event and schedules webhook delivery.
 
-```bash
-curl -i http://localhost:5000/api/events \
-  -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: invoice-evt-0001' \
-  -d '{"type":"invoice.paid","source":"billing-demo","data":{"invoiceId":"inv_1001","amount":12900,"currency":"USD"}}'
+**Required Headers**
+
+```http
+Content-Type: application/json
+Idempotency-Key: invoice-evt-0001
 ```
 
-Semantics:
-- `201`: newly accepted event.
-- `200` + `Idempotent-Replayed: true`: same key and same canonical payload.
-- `422`: same key reused with a different payload.
-- `400`: missing/invalid key or malformed JSON.
-- `413`: body exceeds `MAX_EVENT_BYTES`.
+**Example Request**
 
-### Other routes
+```json
+{
+  "type": "invoice.paid",
+  "source": "billing-demo",
+  "data": {
+    "invoiceId": "inv_1001",
+    "amount": 12900,
+    "currency": "USD"
+  }
+}
+```
 
-| Method | Route | Purpose |
+**Response Behavior**
+
+| Status | Description |
+|---|---|
+| `201` | New event accepted |
+| `200` | Previously accepted event replayed |
+| `400` | Invalid request or idempotency key |
+| `413` | Request payload too large |
+| `422` | Idempotency key reused with a different payload |
+
+### Available Endpoints
+
+| Method | Endpoint | Description |
 |---|---|---|
-| GET | `/api/overview` | KPI snapshot |
-| GET | `/api/events` | Event list (`limit`, `status`) |
-| GET | `/api/events/:id/attempts` | Delivery attempt history |
-| POST | `/api/events/:id/replay` | Safe replay from DLQ / failed state |
-| GET | `/api/dlq` | Dead-letter queue |
-| GET | `/api/audit` | Immutable audit entries |
-| GET | `/api/endpoints` | Webhook endpoint list |
-| POST | `/api/endpoints` | Create endpoint |
-| PATCH | `/api/endpoints/:id` | Enable/disable endpoint |
-| DELETE | `/api/endpoints/:id` | Remove endpoint |
-| GET | `/api/metrics` | JSON operational metrics |
-| GET | `/health` | Liveness + database readiness |
+| GET | `/api/overview` | Dashboard KPI summary |
+| GET | `/api/events` | Retrieve events |
+| GET | `/api/events/:id/attempts` | View delivery history |
+| POST | `/api/events/:id/replay` | Replay a failed delivery |
+| GET | `/api/dlq` | View dead-letter records |
+| GET | `/api/audit` | Retrieve audit history |
+| GET | `/api/endpoints` | List webhook endpoints |
+| POST | `/api/endpoints` | Register an endpoint |
+| PATCH | `/api/endpoints/:id` | Update endpoint status |
+| DELETE | `/api/endpoints/:id` | Remove an endpoint |
+| GET | `/api/metrics` | Operational metrics |
+| GET | `/health` | Service health check |
 
-### Webhook signature
+## Reliability & Security
 
-Each delivery includes:
-- `X-LedgerPulse-Event`
-- `X-LedgerPulse-Delivery`
-- `X-LedgerPulse-Timestamp`
-- `X-LedgerPulse-Signature: sha256=<hex>`
+LedgerPulse demonstrates several reliability patterns:
 
-The signature is HMAC-SHA256 over `<timestamp>.<raw-json-body>` using `WEBHOOK_SIGNING_SECRET`. Consumers should compare signatures in constant time and reject stale timestamps.
+- Unique database indexes for duplicate-event protection.
+- Atomic delivery leases to prevent competing workers from finalizing the same job.
+- Exponential retry scheduling with bounded jitter.
+- Delivery history preservation during replay.
+- HMAC-based webhook request signing.
+- Append-only audit records at the application layer.
 
-## Reliability notes
+## Project Structure
 
-- A unique MongoDB index on `(idempotencyKey)` prevents concurrent duplicate ingestion.
-- The queue uses atomic lease claims with a lease token and expiry. A worker can only finalize a delivery while holding its token.
-- Retry delay is exponential with bounded jitter. Exhausted attempts move to the DLQ.
-- Replay creates a fresh delivery record linked to the original event; it does not erase prior attempts or audit history.
-- Audit entries are append-only at the application layer and have no update/delete API.
-- Reconciliation periodically flags expected deliveries that are neither delivered nor actively queued. It records drift observations without silently rewriting delivery state.
+```text
+ledgerpulse-platform/
+├── client/
+│   └── React dashboard
+├── server/
+│   ├── API routes
+│   ├── database models
+│   ├── delivery workers
+│   ├── reconciliation
+│   └── seed scripts
+├── .env.example
+├── .gitignore
+├── package.json
+└── README.md
+```
 
-## Seed data
+## Demo Data & Access Notice
 
-`npm run seed` is idempotent. It creates three example endpoints, realistic events/deliveries, one DLQ item, attempts, and audit entries. It does not make outbound requests.
+The dashboard currently has no login or authentication wall. Anyone with access to a deployed instance can inspect and modify its demo data.
 
-## Safety and production hardening
+Use synthetic data only. Authentication, authorization, tenant isolation, and production security controls should be implemented before handling real customer or financial information.
 
-This is a portfolio-grade reference implementation, not a payment processor or a compliance certification. Before production use:
-1. Add authentication, tenant isolation, role-based authorization, CSRF protection where applicable, and per-tenant secrets.
-2. Restrict outbound webhook destinations to prevent SSRF (allowlist hosts/IP ranges; block private, loopback, link-local, and metadata IPs; revalidate DNS on each connection).
-3. Add TLS, secret rotation, encrypted secret storage, rate limiting at the edge, request tracing, alerting, and backups.
-4. Use a dedicated queue/broker at larger scale, and implement distributed scheduling/lease renewal.
-5. Review retention, privacy, data residency, and operational recovery requirements.
+## Future Improvements
+
+- Authentication and role-based access control
+- Multi-tenant event isolation
+- Advanced delivery analytics
+- Distributed queue infrastructure
+- Configurable alerting and monitoring
 
 ## License
 
-MIT
+This project is licensed under the MIT License.
